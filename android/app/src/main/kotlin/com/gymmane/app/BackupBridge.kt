@@ -54,6 +54,21 @@ object BackupBridge {
                         activity.runOnUiThread { result.success(ok) }
                     }.start()
                 }
+                "writeOverwrite" -> {
+                    val uri = call.argument<String>("uri")
+                    val path = call.argument<String>("path")
+                    val name = call.argument<String>("name")
+                    val cachedDoc = call.argument<String>("docUri")
+                    if (uri == null || path == null || name == null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    val context = activity.applicationContext
+                    Thread {
+                        val docUri = writeOverwrite(context, Uri.parse(uri), File(path), name, cachedDoc)
+                        activity.runOnUiThread { result.success(docUri) }
+                    }.start()
+                }
                 "list" -> {
                     val uri = call.argument<String>("uri")
                     val prefix = call.argument<String>("prefix") ?: ""
@@ -252,6 +267,63 @@ object BackupBridge {
         }
         if (prefix.isNotEmpty()) prune(context, tree, parentId, prefix, keep.coerceAtLeast(1))
         return true
+    }
+
+    private fun writeOverwrite(
+        context: Context,
+        tree: Uri,
+        source: File,
+        name: String,
+        cachedDoc: String?,
+    ): String? {
+        val resolver = context.contentResolver
+        if (!cachedDoc.isNullOrEmpty()) {
+            try {
+                val existing = Uri.parse(cachedDoc)
+                val out = try {
+                    resolver.openOutputStream(existing, "wt")
+                } catch (e: Exception) {
+                    resolver.openOutputStream(existing, "w")
+                }
+                if (out != null) {
+                    out.use { stream -> source.inputStream().use { it.copyTo(stream) } }
+                    return cachedDoc
+                }
+            } catch (e: Exception) {
+                // Fall back to resolving or creating in tree
+            }
+        }
+        val parentId = try {
+            DocumentsContract.getTreeDocumentId(tree)
+        } catch (e: Exception) {
+            return null
+        }
+        val found = list(context, tree, name).firstOrNull { it.second == name }
+        val doc = if (found != null) {
+            DocumentsContract.buildDocumentUriUsingTree(tree, found.first)
+        } else {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
+            try {
+                DocumentsContract.createDocument(resolver, parent, "application/zip", name)
+            } catch (e: Exception) {
+                null
+            }
+        } ?: return null
+        return try {
+            val out = try {
+                resolver.openOutputStream(doc, "wt")
+            } catch (e: Exception) {
+                resolver.openOutputStream(doc, "w")
+            }
+            if (out != null) {
+                out.use { stream -> source.inputStream().use { it.copyTo(stream) } }
+                doc.toString()
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun list(context: Context, tree: Uri, prefix: String): List<Pair<String, String>> {

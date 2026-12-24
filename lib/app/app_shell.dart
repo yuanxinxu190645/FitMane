@@ -38,7 +38,9 @@ import '../screens/tool_detail_screen.dart';
 import '../screens/tools_screen.dart';
 import '../screens/train_screen.dart';
 import '../services/app_updater.dart';
+import '../services/ai_export.dart';
 import '../services/auto_backup.dart';
+import '../services/cloud_sync.dart';
 import '../services/device_kind.dart';
 import '../services/health_steps.dart';
 import '../services/incoming_share.dart';
@@ -432,9 +434,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver, Single
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       fit.persistNow();
+      CloudSyncService.instance.flushIfDirty();
+      AiExportService.instance.flushIfDirty();
     }
-    if (state == AppLifecycleState.paused) AutoBackup.instance.onLeave();
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      AutoBackup.instance.onLeave();
+    }
     if (state == AppLifecycleState.resumed) {
+      CloudSyncService.instance.onResume();
+      AiExportService.instance.onResume();
+      AutoBackup.instance.onResume();
       fit.rollNutritionDay();
       NutritionWidgets.takePending();
       SupplementReminder.instance.takePending();

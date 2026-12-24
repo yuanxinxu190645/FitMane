@@ -12,8 +12,10 @@ import 'package:gymmane/models/measure.dart';
 import 'package:gymmane/models/workout.dart';
 import 'package:gymmane/services/ai_export.dart';
 import 'package:gymmane/services/app_updater.dart';
+import 'package:gymmane/services/backup_zip.dart';
 import 'package:gymmane/services/body_comp_math.dart';
 import 'package:gymmane/services/chinese_aliases.dart';
+import 'package:gymmane/services/cloud_sync.dart';
 import 'package:gymmane/services/exercise_match.dart';
 import 'package:gymmane/services/exercise_smart.dart';
 import 'package:gymmane/services/local_store.dart';
@@ -789,6 +791,106 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *FitMane-x86_64
       final md = buildAiTrainingReport();
       expect(md, contains('→'));
       expect(md, contains('共36次·递减'));
+    });
+
+    test('Store.revision, buildFastDataBackupZip, and CloudSyncService sync + 409 retry + cloud restore', () async {
+      final rev0 = Store.instance.revision;
+      final bench = kExercises.firstWhere((e) => e.id == 'EIeI8Vf');
+      final added = fit.quickLogAddExercise(bench, day: DateTime(2026, 12, 20, 12));
+      expect(Store.instance.revision, greaterThan(rev0));
+      final rev1 = Store.instance.revision;
+      fit.setLoggedWeight(added.exercise, 0, 92.5);
+      expect(Store.instance.revision, greaterThan(rev1));
+
+      // Fast data backup ZIP is valid and restorable
+      final fastZip = await buildFastDataBackupZip();
+      expect(looksLikeZip(fastZip), isTrue);
+      expect(isValidBackupZip(fastZip), isTrue);
+
+      // Mock GitHub API transport for CloudSyncService
+      final remoteFiles = <String, ({String sha, String content})>{};
+      var repoExists = false;
+      var force409Once = false;
+      int shaSeq = 1;
+
+      final svc = CloudSyncService.instance;
+      svc.disconnect();
+      addTearDown(() => svc.disconnect());
+
+      svc.transport = (method, url, {required headers, body}) async {
+        final path = url.path;
+        if (method == 'GET' && path == '/user') {
+          return (status: 200, body: jsonEncode({'login': 'fituser'}));
+        }
+        if (method == 'GET' && path == '/repos/fituser/fitmane-backup') {
+          return repoExists
+              ? (status: 200, body: jsonEncode({'full_name': 'fituser/fitmane-backup', 'private': true}))
+              : (status: 404, body: '{"message":"Not Found"}');
+        }
+        if (method == 'POST' && path == '/user/repos') {
+          final reqJson = jsonDecode(body!) as Map<String, dynamic>;
+          expect(reqJson['private'], isTrue);
+          repoExists = true;
+          return (status: 201, body: jsonEncode({'full_name': 'fituser/fitmane-backup'}));
+        }
+        const prefix = '/repos/fituser/fitmane-backup/contents/';
+        if (path.startsWith(prefix)) {
+          final fileKey = path.substring(prefix.length);
+          if (method == 'GET') {
+            final existing = remoteFiles[fileKey];
+            if (existing == null) return (status: 404, body: '{"message":"Not Found"}');
+            return (
+              status: 200,
+              body: jsonEncode({'sha': existing.sha, 'content': existing.content}),
+            );
+          }
+          if (method == 'PUT') {
+            final payload = jsonDecode(body!) as Map<String, dynamic>;
+            final existing = remoteFiles[fileKey];
+            if (force409Once && fileKey == kCloudBackupFile) {
+              force409Once = false;
+              return (status: 409, body: '{"message":"sha mismatch"}');
+            }
+            if (existing != null && payload['sha'] != existing.sha) {
+              return (status: 409, body: '{"message":"sha mismatch"}');
+            }
+            final newSha = 'sha_${++shaSeq}';
+            remoteFiles[fileKey] = (sha: newSha, content: payload['content'] as String);
+            return (
+              status: 200,
+              body: jsonEncode({
+                'content': {'sha': newSha},
+              }),
+            );
+          }
+        }
+        return (status: 500, body: 'unexpected $method $path');
+      };
+
+      final conn = await svc.connectAndSync(
+        inputToken: 'ghp_test_token_123',
+        inputRepo: 'fitmane-backup',
+      );
+      expect(conn.ok, isTrue);
+      expect(svc.repo, 'fituser/fitmane-backup');
+      expect(remoteFiles.containsKey(kCloudBackupFile), isTrue);
+      expect(remoteFiles.containsKey(kCloudMarkdownFile), isTrue);
+
+      // Simulate external SHA change (409 on first PUT) and verify auto-recovery
+      fit.setLoggedWeight(added.exercise, 1, 95.0);
+      force409Once = true;
+      final okRetry = await svc.syncNow(force: true);
+      expect(okRetry, isTrue);
+
+      // Wipe local workouts and verify full cloud restore brings back 92.5 & 95.0 kg sets
+      fit.sessions.clear();
+      expect(fit.sessions, isEmpty);
+      final pulled = await svc.pullFromCloud(merge: false);
+      expect(pulled.ok, isTrue);
+      expect(fit.sessions, isNotEmpty);
+      final restoredBench = fit.sessions.single.exercises.single;
+      expect(restoredBench.sets[0].weight, 92.5);
+      expect(restoredBench.sets[1].weight, 95.0);
     });
   });
 }

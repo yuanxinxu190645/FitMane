@@ -12,6 +12,15 @@ class Store {
 
   static const _key = 'gymmane_v1';
   SharedPreferences? _prefs;
+  int _revision = 0;
+  final ValueNotifier<int> revisionListenable = ValueNotifier<int>(0);
+
+  int get revision => _revision;
+
+  void bumpRevision() {
+    _revision++;
+    revisionListenable.value = _revision;
+  }
 
   Future<void> init() async {
     final person = ServerLink.person;
@@ -45,6 +54,7 @@ class Store {
   void setNote(String key, String value) => _prefs?.setString('gm_$key', value);
 
   Future<void> save(Map<String, dynamic> data, {Map<String, String> raw = const {}}) async {
+    bumpRevision();
     try {
       var text = encode(data);
       for (final e in raw.entries) {

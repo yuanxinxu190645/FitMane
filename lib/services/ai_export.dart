@@ -177,15 +177,22 @@ class AiExportService extends ChangeNotifier {
   DateTime? lastExportAt;
   bool exporting = false;
   bool lastFailed = false;
+  bool pendingRetry = false;
+  int _syncedRevision = 0;
   int _lastDigest = 0;
   Timer? _debounce;
 
   bool get hasTarget => fileUri.isNotEmpty;
+  bool get isDirty => hasTarget && autoSync && (pendingRetry || Store.instance.revision > _syncedRevision);
 
   void init() {
     _load();
+    _syncedRevision = Store.instance.revision;
     if (!supported) return;
-    fit.addListener(_onFitChanged);
+    Store.instance.revisionListenable.addListener(_onRevisionChanged);
+    if (pendingRetry && hasTarget && autoSync) {
+      Timer(const Duration(seconds: 3), () => unawaited(exportOverwrite(silent: true)));
+    }
   }
 
   void _load() {
@@ -196,6 +203,7 @@ class AiExportService extends ChangeNotifier {
       fileUri = j['uri'] as String? ?? '';
       fileName = j['name'] as String? ?? '';
       autoSync = j['auto'] as bool? ?? true;
+      pendingRetry = j['pending'] as bool? ?? false;
       final at = (j['at'] as num?)?.toInt();
       lastExportAt = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
       _lastDigest = (j['digest'] as num?)?.toInt() ?? 0;
@@ -209,6 +217,7 @@ class AiExportService extends ChangeNotifier {
         'uri': fileUri,
         'name': fileName,
         'auto': autoSync,
+        if (pendingRetry) 'pending': true,
         if (lastExportAt != null) 'at': lastExportAt!.millisecondsSinceEpoch,
         'digest': _lastDigest,
       }),
@@ -222,19 +231,45 @@ class AiExportService extends ChangeNotifier {
     _save();
   }
 
-  void _onFitChanged() {
-    if (!supported || !hasTarget || !autoSync) return;
-    final digest = Object.hash(
+  int _computeDigest() {
+    final lastS = fit.sessions.isEmpty ? null : fit.sessions.last;
+    return Object.hash(
       fit.sessions.length,
-      fit.sessions.isEmpty ? 0 : fit.sessions.last.exercises.length,
+      lastS?.setCount ?? 0,
+      ((lastS?.volume ?? 0) * 10).round(),
       fit.bodyweight.length,
+      fit.bodyweight.isEmpty ? 0 : (fit.bodyweight.last.kg * 10).round(),
+      fit.measures.length,
+      fit.measures.isEmpty ? 0 : (fit.measures.last.value * 10).round(),
       fit.useEffectiveVolume,
     );
-    if (digest == _lastDigest) return;
+  }
+
+  void _onRevisionChanged() {
+    if (!supported || !hasTarget || !autoSync) return;
+    final digest = _computeDigest();
+    if (digest == _lastDigest && !pendingRetry) {
+      _syncedRevision = Store.instance.revision;
+      return;
+    }
+    pendingRetry = true;
     _debounce?.cancel();
-    _debounce = Timer(const Duration(seconds: 6), () {
+    _debounce = Timer(const Duration(milliseconds: 2200), () {
       unawaited(exportOverwrite(silent: true));
     });
+  }
+
+  void flushIfDirty() {
+    _debounce?.cancel();
+    if (supported && isDirty && !exporting) {
+      unawaited(exportOverwrite(silent: true));
+    }
+  }
+
+  void onResume() {
+    if (supported && hasTarget && autoSync && pendingRetry && !exporting) {
+      unawaited(exportOverwrite(silent: true));
+    }
   }
 
   Future<bool> pickAndExport() async {
@@ -260,6 +295,8 @@ class AiExportService extends ChangeNotifier {
 
   Future<bool> exportOverwrite({bool silent = false}) async {
     if (!supported || !hasTarget || exporting) return false;
+    _debounce?.cancel();
+    final revAtStart = Store.instance.revision;
     exporting = true;
     lastFailed = false;
     if (!silent) notifyListeners();
@@ -273,17 +310,16 @@ class AiExportService extends ChangeNotifier {
           false;
       if (ok) {
         lastExportAt = DateTime.now();
-        _lastDigest = Object.hash(
-          fit.sessions.length,
-          fit.sessions.isEmpty ? 0 : fit.sessions.last.exercises.length,
-          fit.bodyweight.length,
-          fit.useEffectiveVolume,
-        );
+        _lastDigest = _computeDigest();
+        _syncedRevision = revAtStart;
+        pendingRetry = Store.instance.revision > _syncedRevision;
       } else {
         lastFailed = true;
+        pendingRetry = true;
       }
     } catch (_) {
       lastFailed = true;
+      pendingRetry = true;
       ok = false;
     }
     exporting = false;

@@ -8,6 +8,7 @@ import 'app/gymmane_app.dart';
 import 'services/alarm_store.dart';
 import 'services/ai_export.dart';
 import 'services/auto_backup.dart';
+import 'services/cloud_sync.dart';
 import 'services/device_kind.dart';
 import 'services/home_widget_bridge.dart';
 import 'services/nutrition_widgets.dart';
@@ -67,6 +68,7 @@ Future<void> main() async {
   NutritionWidgets.watch(HomeWidgetBridge.update);
   AutoBackup.instance.init();
   AiExportService.instance.init();
+  CloudSyncService.instance.init();
   unawaited(WatchPhone.init());
   unawaited(QuickTiles.init());
   runApp(const GymManeApp());

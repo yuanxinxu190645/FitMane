@@ -12,6 +12,7 @@ import '../services/exercise_smart.dart';
 import '../state/fit_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'cloud_sync_sheet.dart';
 import 'dialogs.dart';
 import 'drop_set_sheet.dart';
 import 'exercise_media.dart';
@@ -183,11 +184,23 @@ class _QuickLogSheetState extends State<_QuickLogSheet> {
               children: [
                 const SheetHandle(),
                 const SizedBox(height: 14),
-                SheetTitle(
-                  ExtraStrings.quickWorkoutTitle,
-                  subtitle: entries.isNotEmpty
-                      ? ExtraStrings.quickLogSummary(entries.length, totalSets)
-                      : ExtraStrings.quickLogEmptyHint,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SheetTitle(
+                        ExtraStrings.quickWorkoutTitle,
+                        subtitle: entries.isNotEmpty
+                            ? ExtraStrings.quickLogSummary(entries.length, totalSets)
+                            : ExtraStrings.quickLogEmptyHint,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: SyncStatusPill(),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 _daySwitcher(gc),

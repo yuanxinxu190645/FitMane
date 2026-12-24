@@ -395,4 +395,51 @@ class ExtraStrings {
   static String dropSetDumbbellHint(bool paired) => _zh
       ? (paired ? '哑铃请填单只重量（容量自动×2）' : '哑铃请填单只重量')
       : (paired ? 'Enter per-dumbbell weight (volume ×2)' : 'Enter per-dumbbell weight');
+
+  // Fast Cloud Sync & Sync Status Pill (v2.5.0)
+  static String get cloudSyncTitle =>
+      _zh ? 'GitHub 极速云同步（备份 + AI 档案）' : 'GitHub Fast Cloud Sync';
+  static String get cloudSyncSubtitle => _zh
+      ? 'HTTPS 直连私有仓库 0.5 秒秒传，锁屏即存 + 失败自动补传 + Git 无限历史版本'
+      : 'Direct 0.5s private-repo sync with lock-screen flush, auto-retry & Git history';
+  static String get cloudSyncGuide => _zh
+      ? '1. 在 GitHub（Settings › Developer settings › Personal access tokens）创建 Token（Fine-grained 勾选 Contents 读写，或 Classic 勾选 repo）。\n2. 填入下方并点击「连接并立即同步」（仓库不存在时可自动创建私有库 fitmane-backup）。\n3. 之后每次修改组数、重量、体脂或锁屏切后台都会在 0.5 秒内直传云端，彻底绕开系统谷歌云盘排队延迟。'
+      : '1. Create a GitHub Personal Access Token with Contents Read & Write permission.\n2. Enter your repo name (default fitmane-backup) and token below.\n3. Every workout edit or screen lock syncs directly in ~0.5s with full Git version history.';
+  static String get cloudSyncRepoLabel =>
+      _zh ? '私有仓库（如 fitmane-backup 或 用户名/仓库名）' : 'Private Repository (e.g. fitmane-backup)';
+  static String get cloudSyncTokenLabel =>
+      _zh ? 'GitHub Personal Access Token' : 'GitHub Personal Access Token';
+  static String get cloudSyncTokenHint =>
+      _zh ? '粘贴 github_pat_... 或 ghp_...（仅保存在本机）' : 'Paste github_pat_... or ghp_... (stored locally only)';
+  static String get cloudSyncConnectBtn =>
+      _zh ? '连接并立即同步' : 'Connect & Sync Now';
+  static String get cloudSyncNowBtn =>
+      _zh ? '立即极速同步' : 'Sync Now';
+  static String get cloudSyncPullMergeBtn =>
+      _zh ? '从云端拉取合并' : 'Pull & Merge';
+  static String get cloudSyncPullOverwriteBtn =>
+      _zh ? '从云端完整覆盖恢复' : 'Full Restore from Cloud';
+  static String get cloudSyncPullOverwriteConfirm => _zh
+      ? '将使用云端私有仓库中的最新备份完整替换本机记录，是否继续？'
+      : 'Replace local workout logs with the latest backup from your private GitHub repository?';
+  static String get cloudSyncAutoToggle =>
+      _zh ? '数据变动与锁屏时自动秒同步' : 'Auto-sync on edits & screen lock';
+  static String get cloudSyncAutoHint => _zh
+      ? '修改任意组数/重量/体脂后 1.8 秒防抖秒传；切后台或锁屏瞬间立即冲刷，断网自动排队补传。'
+      : 'Syncs 1.8s after any edit, flushes immediately on background/lock, and retries offline.';
+  static String get cloudSyncMdToggle =>
+      _zh ? '同步更新 AI 训练档案 (FitMane-AI-Summary.md)' : 'Also sync FitMane-AI-Summary.md';
+  static String get cloudSyncMdHint => _zh
+      ? '在同一私有仓库内实时覆盖 Markdown 档案，方便 ChatGPT / Gemini 直接读取最新训练明细。'
+      : 'Keep FitMane-AI-Summary.md updated in the same repo for ChatGPT & Gemini analysis.';
+  static String get cloudSyncDisconnect =>
+      _zh ? '断开或更换仓库' : 'Disconnect Repository';
+  static String cloudSyncConnectedTo(String repo) =>
+      _zh ? '已连接私有库：$repo' : 'Connected: $repo';
+  static String get syncPillSyncing => _zh ? '云端同步中…' : 'Syncing…';
+  static String get syncPillPending => _zh ? '待同步 · 点此上传' : 'Pending · Tap to sync';
+  static String get syncPillFailed => _zh ? '待补传 · 点此重试' : 'Retry sync';
+  static String get syncPillUnconfigured => _zh ? '开启极速云同步' : 'Enable fast sync';
+  static String syncPillSyncedJustNow() => _zh ? '已同步 · 刚刚' : 'Synced · just now';
+  static String syncPillSyncedAt(String hm) => _zh ? '已同步 · $hm' : 'Synced · $hm';
 }

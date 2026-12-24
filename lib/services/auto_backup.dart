@@ -29,12 +29,15 @@ class AutoBackup extends ChangeNotifier {
   AutoBackupMode mode = AutoBackupMode.off;
   String folderUri = '';
   String folderName = '';
+  String _fastDocUri = '';
+  bool fastDataOnly = true;
+  bool pendingRetry = false;
   int keep = 5;
   DateTime? lastAt;
   int _lastCrc = 0;
+  int _syncedRevision = 0;
   bool failed = false;
   bool running = false;
-  int _seenSessions = -1;
   String device = '';
   final Map<String, int> _pulled = {};
   DateTime? pulledAt;
@@ -43,14 +46,18 @@ class AutoBackup extends ChangeNotifier {
   Timer? _afterWorkout;
 
   bool get hasFolder => folderUri.isNotEmpty;
+  bool get isDirty => hasFolder && mode == AutoBackupMode.workout && Store.instance.revision > _syncedRevision;
 
   void init() {
     _load();
+    _syncedRevision = Store.instance.revision;
     if (!supported) return;
-    _seenSessions = fit.sessions.length;
-    fit.addListener(_onFit);
-    unawaited(_checkFolder().then((_) => pull()));
-    Timer(const Duration(seconds: 8), onLeave);
+    Store.instance.revisionListenable.addListener(_onRevisionChanged);
+    unawaited(_checkFolder().then((_) async {
+      await pull();
+      if (pendingRetry || due) unawaited(run());
+    }));
+    Timer(const Duration(seconds: 6), onLeave);
   }
 
   void _load() {
@@ -61,6 +68,9 @@ class AutoBackup extends ChangeNotifier {
       mode = AutoBackupMode.values.asNameMap()[j['mode']] ?? AutoBackupMode.off;
       folderUri = j['uri'] as String? ?? '';
       folderName = j['name'] as String? ?? '';
+      _fastDocUri = j['fastDocUri'] as String? ?? '';
+      fastDataOnly = j['fast'] as bool? ?? true;
+      pendingRetry = j['pendingRetry'] as bool? ?? false;
       final k = (j['keep'] as num?)?.toInt() ?? 5;
       keep = keepOptions.contains(k) ? k : 5;
       final at = (j['at'] as num?)?.toInt();
@@ -90,6 +100,9 @@ class AutoBackup extends ChangeNotifier {
           'mode': mode.name,
           'uri': folderUri,
           'name': folderName,
+          if (_fastDocUri.isNotEmpty) 'fastDocUri': _fastDocUri,
+          'fast': fastDataOnly,
+          if (pendingRetry) 'pendingRetry': true,
           'keep': keep,
           if (lastAt != null) 'at': lastAt!.millisecondsSinceEpoch,
           'crc': _lastCrc,
@@ -119,7 +132,9 @@ class AutoBackup extends ChangeNotifier {
       if (picked == null) return false;
       folderUri = picked['uri'] as String? ?? '';
       folderName = picked['name'] as String? ?? '';
+      _fastDocUri = '';
       failed = false;
+      pendingRetry = false;
       _lastCrc = 0;
       _save();
       return hasFolder;
@@ -139,32 +154,47 @@ class AutoBackup extends ChangeNotifier {
     _save();
   }
 
-  void _onFit() {
-    final count = fit.sessions.length;
-    final grew = _seenSessions >= 0 && count > _seenSessions;
-    _seenSessions = count;
-    if (!grew || mode != AutoBackupMode.workout) return;
+  void setFastDataOnly(bool v) {
+    if (fastDataOnly == v) return;
+    fastDataOnly = v;
+    _save();
+  }
+
+  void _onRevisionChanged() {
+    if (!supported || !hasFolder || mode != AutoBackupMode.workout) return;
+    pendingRetry = true;
     _afterWorkout?.cancel();
-    _afterWorkout = Timer(const Duration(seconds: 3), () => unawaited(run()));
+    _afterWorkout = Timer(const Duration(seconds: 2), () => unawaited(run()));
   }
 
   bool get due {
     if (!hasFolder) return false;
+    if (pendingRetry || isDirty) return true;
     final last = lastAt;
     final now = DateTime.now();
     return switch (mode) {
-      AutoBackupMode.off || AutoBackupMode.workout => false,
+      AutoBackupMode.off => false,
+      AutoBackupMode.workout => isDirty,
       AutoBackupMode.daily => last == null || DateTime(last.year, last.month, last.day) != DateTime(now.year, now.month, now.day),
       AutoBackupMode.weekly => last == null || now.difference(last) >= const Duration(days: 7),
     };
   }
 
   void onLeave() {
+    _afterWorkout?.cancel();
     if (supported && due) unawaited(run());
+  }
+
+  void onResume() {
+    if (!supported || !hasFolder) return;
+    unawaited(pull());
+    if (pendingRetry || due) unawaited(run());
   }
 
   Future<bool> run({bool force = false}) async {
     if (!supported || !hasFolder || running) return false;
+    _afterWorkout?.cancel();
+    final revAtStart = Store.instance.revision;
     running = true;
     notifyListeners();
     var ok = false;
@@ -175,33 +205,60 @@ class AutoBackup extends ChangeNotifier {
     }
     running = false;
     failed = !ok;
+    if (ok) {
+      _syncedRevision = revAtStart;
+      pendingRetry = Store.instance.revision > _syncedRevision;
+    } else {
+      pendingRetry = true;
+    }
     _save();
+    if (ok && pendingRetry) {
+      _afterWorkout = Timer(const Duration(seconds: 2), () => unawaited(run()));
+    }
     return ok;
   }
 
   Future<bool> _write(bool force) async {
-    fit.persistNow();
-    final crc = getCrc32(utf8.encode(jsonEncode(Store.finite(fit.toJson()))));
+    final snapshot = Store.finite(fit.toJson()) as Map<String, dynamic>;
+    final crc = getCrc32(utf8.encode(jsonEncode(snapshot)));
     if (!force && crc == _lastCrc && lastAt != null) {
       lastAt = DateTime.now();
       return true;
     }
-    final zip = await buildBackupZip();
-    if (!isValidBackupZip(zip)) return false;
+    final useFast = fastDataOnly && !force;
+    final Uint8List zip;
+    if (useFast) {
+      zip = await buildFastDataBackupZip(snapshot);
+      if (!looksLikeZip(zip)) return false;
+    } else {
+      zip = await buildBackupZip();
+      if (!isValidBackupZip(zip)) return false;
+    }
     final now = DateTime.now();
-    final name = syncName(device, now);
+    final name = useFast ? 'fitmane-fast-$device.zip' : syncName(device, now);
     final tmp = File('${(await getTemporaryDirectory()).path}/$name');
     await tmp.writeAsBytes(zip, flush: true);
     try {
-      final saved = await _channel.invokeMethod<bool>('write', {
-            'uri': folderUri,
-            'path': tmp.path,
-            'name': name,
-            'prefix': '$prefix$device-',
-            'keep': keep,
-          }) ??
-          false;
-      if (!saved) return false;
+      if (useFast) {
+        final docUri = await _channel.invokeMethod<String>('writeOverwrite', {
+          'uri': folderUri,
+          'path': tmp.path,
+          'name': name,
+          if (_fastDocUri.isNotEmpty) 'docUri': _fastDocUri,
+        });
+        if (docUri == null || docUri.isEmpty) return false;
+        _fastDocUri = docUri;
+      } else {
+        final saved = await _channel.invokeMethod<bool>('write', {
+              'uri': folderUri,
+              'path': tmp.path,
+              'name': name,
+              'prefix': '$prefix$device-',
+              'keep': keep,
+            }) ??
+            false;
+        if (!saved) return false;
+      }
     } finally {
       try {
         await tmp.delete();
