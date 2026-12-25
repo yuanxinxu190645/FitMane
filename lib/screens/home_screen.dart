@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'ai_coach_screen.dart';
 import 'history_screen.dart';
 import '../widgets/body_map.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
@@ -431,6 +432,28 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            openAiCoachScreen(context);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+            decoration: BoxDecoration(color: gc.accentSoft, borderRadius: BorderRadius.circular(100)),
+            child: Row(
+              children: [
+                Icon(PhosphorIconsBold.sparkle, size: 14, color: gc.accent),
+                const SizedBox(width: 4),
+                Text(
+                  ExtraStrings.aiCoachShortBadge,
+                  style: AppTheme.f(13, weight: FontWeight.w800, color: gc.accent),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
         _themeBtn(context, gc),
         const SizedBox(width: 8),
         GestureDetector(

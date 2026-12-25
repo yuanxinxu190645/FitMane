@@ -38,6 +38,7 @@ import '../services/watch_link.dart';
 import 'help_topics.dart';
 import '../widgets/ai_export_sheet.dart';
 import '../widgets/cloud_sync_sheet.dart';
+import 'ai_coach_screen.dart';
 import '../widgets/app_icon_sheet.dart';
 import '../widgets/nfc_sheet.dart';
 import '../widgets/quick_tiles_sheet.dart';
@@ -962,6 +963,7 @@ class SettingsScreen extends StatelessWidget {
           _linkGroup(gc, [
               (PhosphorIconsRegular.fileCsv, t.exportCsv, () => _exportCsv(context)),
               (PhosphorIconsRegular.fileText, t.reportTitle, () => showReportSheet(context)),
+              (PhosphorIconsBold.sparkle, ExtraStrings.aiCoachTitle, () => openAiCoachScreen(context)),
               (PhosphorIconsBold.lightning, ExtraStrings.cloudSyncTitle, () => showCloudSyncSheet(context)),
               (PhosphorIconsRegular.sparkle, ExtraStrings.aiCloudExportTitle, () => showAiExportSheet(context)),
               (PhosphorIconsRegular.fileZip, t.exportBackup, () => _exportBackup(context)),
@@ -972,7 +974,7 @@ class SettingsScreen extends StatelessWidget {
               (PhosphorIconsRegular.export, t.stravaRow, () => showStravaSheet(context)),
               (PhosphorIconsRegular.barbell, t.clearWorkouts, () => _clearWorkouts(context)),
               (PhosphorIconsRegular.trash, t.resetData, () => _resetAll(context)),
-          ], danger: (AutoBackup.instance.supported ? 8 : 7) + (WatchLink.instance.available ? 1 : 0)),
+          ], danger: (AutoBackup.instance.supported ? 9 : 8) + (WatchLink.instance.available ? 1 : 0)),
         ];
       default:
         return [
@@ -1116,6 +1118,7 @@ class SettingsScreen extends StatelessWidget {
       _Category('data', PhosphorIconsRegular.database, _sectionTitle('data'), [
         (t.exportCsv, PhosphorIconsRegular.fileCsv),
         (t.reportTitle, PhosphorIconsRegular.fileText),
+        (ExtraStrings.aiCoachTitle, PhosphorIconsBold.sparkle),
         (ExtraStrings.cloudSyncTitle, PhosphorIconsBold.lightning),
         (ExtraStrings.aiCloudExportTitle, PhosphorIconsRegular.sparkle),
         (t.exportBackup, PhosphorIconsRegular.fileZip),

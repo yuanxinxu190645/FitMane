@@ -6,6 +6,7 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'app/gymmane_app.dart';
 import 'services/alarm_store.dart';
+import 'services/ai_coach.dart';
 import 'services/ai_export.dart';
 import 'services/auto_backup.dart';
 import 'services/cloud_sync.dart';
@@ -69,6 +70,7 @@ Future<void> main() async {
   AutoBackup.instance.init();
   AiExportService.instance.init();
   CloudSyncService.instance.init();
+  AiCoachService.instance.init();
   unawaited(WatchPhone.init());
   unawaited(QuickTiles.init());
   runApp(const GymManeApp());

@@ -10,6 +10,7 @@ import 'package:gymmane/l10n/l10n.dart';
 import 'package:gymmane/models/exercise.dart';
 import 'package:gymmane/models/measure.dart';
 import 'package:gymmane/models/workout.dart';
+import 'package:gymmane/services/ai_coach.dart';
 import 'package:gymmane/services/ai_export.dart';
 import 'package:gymmane/services/app_updater.dart';
 import 'package:gymmane/services/backup_zip.dart';
@@ -891,6 +892,90 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *FitMane-x86_64
       final restoredBench = fit.sessions.single.exercises.single;
       expect(restoredBench.sets[0].weight, 92.5);
       expect(restoredBench.sets[1].weight, 95.0);
+    });
+
+    test('AiCoachService supports multi-provider profiles, URL normalization, SSE streaming, R1 reasoning, and key isolation', () async {
+      final svc = AiCoachService.instance;
+      svc.clearChat();
+      for (final p in [...svc.profiles]) {
+        svc.deleteProfile(p.id);
+      }
+
+      const ds = AiApiProfile(
+        id: 'ds_1',
+        name: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com/v1/',
+        apiKey: 'sk-deepseek-secret-key',
+        model: 'deepseek-reasoner',
+        presetId: 'deepseek',
+      );
+      const gpt = AiApiProfile(
+        id: 'gpt_1',
+        name: 'ChatGPT',
+        baseUrl: 'https://api.openai.com/v1/chat/completions',
+        apiKey: 'sk-openai-secret-key',
+        model: 'gpt-4o',
+        presetId: 'openai',
+      );
+      expect(ds.endpointUri.toString(), 'https://api.deepseek.com/v1/chat/completions');
+      expect(gpt.endpointUri.toString(), 'https://api.openai.com/v1/chat/completions');
+
+      svc.upsertProfile(ds);
+      svc.upsertProfile(gpt, makeActive: false);
+      expect(svc.activeProfile?.id, 'ds_1');
+
+      // API keys must NEVER appear inside fit.toJson() backups
+      final exportedJson = jsonEncode(fit.toJson());
+      expect(exportedJson, isNot(contains('sk-deepseek-secret-key')));
+      expect(exportedJson, isNot(contains('sk-openai-secret-key')));
+
+      // Verify SSE chunk parser for both streaming delta (with reasoning_content) and non-streaming message
+      final c1 = parseOpenAiChunkJson(jsonEncode({
+        'choices': [
+          {
+            'delta': {'reasoning_content': '先看深蹲恢复度', 'content': ''}
+          }
+        ]
+      }));
+      expect(c1?.reasoning, '先看深蹲恢复度');
+      final c2 = parseOpenAiChunkJson(jsonEncode({
+        'choices': [
+          {
+            'message': {'content': 'OK'}
+          }
+        ]
+      }));
+      expect(c2?.content, 'OK');
+
+      // Mock streaming transport
+      Uri? seenUrl;
+      String? seenModel;
+      String? seenSystemPrompt;
+      svc.transport = ({required url, required headers, required payload, required isCancelled}) async* {
+        seenUrl = url;
+        seenModel = payload['model'] as String?;
+        final msgs = payload['messages'] as List;
+        seenSystemPrompt = (msgs.first as Map)['content'] as String?;
+        yield (content: '', reasoning: '分析恢复度中…');
+        yield (content: '建议今天练', reasoning: '');
+        yield (content: '背部和二头。', reasoning: '');
+      };
+
+      await svc.sendMessage('今天练什么？');
+      expect(seenUrl.toString(), 'https://api.deepseek.com/v1/chat/completions');
+      expect(seenModel, 'deepseek-reasoner');
+      expect(seenSystemPrompt, contains('FitMane 训练与体成分档案'));
+      expect(svc.messages, hasLength(2));
+      expect(svc.messages.last.reasoning, '分析恢复度中…');
+      expect(svc.messages.last.content, '建议今天练背部和二头。');
+
+      // Switch to ChatGPT profile
+      svc.selectProfile('gpt_1');
+      expect(svc.activeProfile?.model, 'gpt-4o');
+      svc.clearChat();
+      for (final p in [...svc.profiles]) {
+        svc.deleteProfile(p.id);
+      }
     });
   });
 }

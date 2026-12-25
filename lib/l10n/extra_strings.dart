@@ -442,4 +442,60 @@ class ExtraStrings {
   static String get syncPillUnconfigured => _zh ? '开启极速云同步' : 'Enable fast sync';
   static String syncPillSyncedJustNow() => _zh ? '已同步 · 刚刚' : 'Synced · just now';
   static String syncPillSyncedAt(String hm) => _zh ? '已同步 · $hm' : 'Synced · $hm';
+
+  // Built-in BYOK AI Coach (v2.6.0)
+  static String get aiCoachTitle => _zh ? 'AI 私人教练' : 'AI Coach';
+  static String get aiCoachShortBadge => 'AI';
+  static String get aiCoachSubtitle => _zh
+      ? '接入 DeepSeek / ChatGPT / Gemini 或任意兼容 API，实时读取训练数据对话'
+      : 'Connect DeepSeek, ChatGPT, Gemini or any OpenAI-compatible API';
+  static String get aiCoachConfigTitle => _zh ? 'AI 模型接口配置' : 'AI API Configuration';
+  static String get aiCoachConfigSubtitle => _zh
+      ? '支持同时保存多个 API 并一键切换；Key 仅存本机，不进备份与云同步'
+      : 'Save multiple API profiles & switch anytime. Keys stay strictly on-device.';
+  static String get aiCoachAddProfile => _zh ? '添加新接口' : 'Add API Profile';
+  static String get aiCoachPresetLabel => _zh ? '选择服务商预设（或自定义任意兼容接口）' : 'Provider preset';
+  static String get aiCoachNameLabel => _zh ? '显示名称' : 'Display name';
+  static String get aiCoachBaseUrlLabel => _zh ? 'API Base URL（兼容 OpenAI /chat/completions）' : 'API Base URL';
+  static String get aiCoachKeyLabel => _zh ? 'API Key（仅保存在本机）' : 'API Key (stored locally only)';
+  static String get aiCoachKeyHint => _zh ? '粘贴 sk-... 密钥' : 'Paste your API key';
+  static String get aiCoachModelLabel => _zh ? '模型名称 (Model)' : 'Model ID';
+  static String get aiCoachModelHint => _zh ? '例如 deepseek-chat / gpt-4o' : 'e.g. deepseek-chat / gpt-4o';
+  static String get aiCoachTestBtn => _zh ? '测试连接' : 'Test';
+  static String get aiCoachTestingBtn => _zh ? '测试中…' : 'Testing…';
+  static String get aiCoachSaveBtn => _zh ? '保存并启用' : 'Save & Use';
+  static String get aiCoachContextToggle => _zh ? '自动附带实时训练与体成分数据' : 'Attach live workout & body-comp data';
+  static String get aiCoachContextHint => _zh
+      ? '提问时自动携带最新体重体脂、等效有效组、肌群恢复度与近 30 天记录。'
+      : 'Automatically includes body comp, effective volume, recovery & last 30 days logs.';
+  static String get aiCoachNotConfigured => _zh ? '尚未配置 API · 点此添加' : 'Set up API';
+  static String get aiCoachEmptyTitle => _zh ? '你的随身 AI 力量教练' : 'Your Personal AI Strength Coach';
+  static String get aiCoachEmptyHint => _zh
+      ? '自动读取你的实时训练量、恢复度与体成分，支持 DeepSeek / ChatGPT / Gemini 及任意 OpenAI 兼容接口。'
+      : 'Reads your live volume, recovery & body composition via DeepSeek, ChatGPT, or any compatible API.';
+  static String get aiCoachInputHint => _zh ? '问点什么… 例如：今天练胸怎么安排配重？' : 'Ask anything about your training…';
+  static String get aiCoachClearTitle => _zh ? '清空当前对话' : 'Clear chat history';
+  static String get aiCoachClearBody => _zh ? '将清空本机保存的 AI 对话记录（不影响已保存的 API 配置）。' : 'Clears saved messages without removing your API profiles.';
+  static String get aiCoachReasoningTitle => _zh ? '查看思考过程' : 'View reasoning';
+  static String get aiCoachCopyReply => _zh ? '复制回复' : 'Copy';
+  static String get aiCoachImportPlan => _zh ? '一键导入课表' : 'Import Plan';
+  static String get aiCoachCopiedToast => _zh ? '已复制回复内容' : 'Copied reply';
+  static String get aiCoachStop => _zh ? '停止' : 'Stop';
+  static String get aiCoachSend => _zh ? '发送' : 'Send';
+  static String get aiCoachQuick1Title => _zh ? '本周训练复盘' : 'Weekly Review';
+  static String get aiCoachQuick1Prompt => _zh
+      ? '请根据我近 7 天和近 30 天的等效有效组、恢复度与训练明细，做一次简明复盘：指出练得最充分的部位、明显欠练的薄弱肌群，以及下周最需要调整的 2 个重点。'
+      : 'Review my last 7 and 30 days of effective volume, recovery, and workouts. Highlight strong areas, lagging muscles, and 2 key adjustments for next week.';
+  static String get aiCoachQuick2Title => _zh ? '今天练什么？' : 'Today’s Workout';
+  static String get aiCoachQuick2Prompt => _zh
+      ? '结合我当前各肌群的恢复度和本周已完成的等效有效组，直接帮我安排今天最合适的一次训练（4–5 个动作），给出具体组数、次数、建议重量（按我习惯的单位，哑铃标单只），并在末尾附上可导入的 JSON 课表。'
+      : 'Based on my current muscle recovery and weekly effective sets, design today’s optimal workout (4–5 exercises) with sets, reps, suggested weights, and an importable JSON plan block.';
+  static String get aiCoachQuick3Title => _zh ? '突破平台期计划' : 'Break Plateau';
+  static String get aiCoachQuick3Prompt => _zh
+      ? '分析我近 30 天各主项的重量、递减大组与 Top PR，判断哪些动作有停滞风险，并给出下周具体的渐进超负荷配重策略。'
+      : 'Analyze my last 30 days of lifts, drop sets, and PRs to spot plateaus and suggest next week’s progressive overload targets.';
+  static String get aiCoachQuick4Title => _zh ? '体成分与力量评估' : 'Body Comp & Strength';
+  static String get aiCoachQuick4Prompt => _zh
+      ? '结合我的最新体重、体脂率、瘦体重和核心动作力量表现，评估我当前的相对力量水平，并给出增肌或减脂期的训练量与营养方向建议。'
+      : 'Evaluate my relative strength based on my latest weight, body fat, lean mass, and lifts, and recommend training volume and nutrition adjustments.';
 }
