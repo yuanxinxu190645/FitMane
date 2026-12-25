@@ -335,39 +335,82 @@ class HomeScreen extends StatelessWidget {
       animation: AppUpdater.instance,
       builder: (context, _) {
         final upd = AppUpdater.instance;
-        if (!upd.hasUpdateBanner || upd.latest == null) {
+        final rel = upd.latest;
+        if (rel == null) return const SizedBox.shrink();
+        final downloading = upd.status == UpdateStatus.downloading;
+        final ready = upd.hasReadyApk;
+        if (!downloading && !upd.hasUpdateBanner) {
           return const SizedBox.shrink();
         }
+        final pct = ((upd.progress ?? 0) * 100).round().clamp(0, 100);
+        final ver = 'v${rel.displayVersion}';
+        final title = downloading
+            ? ExtraStrings.updateBannerDownloading(ver, pct)
+            : (ready
+                ? ExtraStrings.updateBannerReady(ver)
+                : ExtraStrings.newVersionBanner(ver));
+        final tint = ready ? gc.sage : gc.accent;
+        final bg = ready ? gc.sageSoft : gc.accentSoft;
+
         return Padding(
           padding: const EdgeInsets.only(top: 14),
           child: Pressable(
             scale: 0.985,
-            onTap: () => showUpdateSheet(context, autoCheckIfIdle: false),
+            onTap: () {
+              if (ready && !downloading) {
+                HapticFeedback.mediumImpact();
+                upd.installDownloaded();
+              } else {
+                showUpdateSheet(context, autoCheckIfIdle: false);
+              }
+            },
             child: SoftCard(
               radius: 18,
-              color: gc.accentSoft,
-              borderColor: gc.accent.withValues(alpha: 0.35),
+              color: bg,
+              borderColor: tint.withValues(alpha: 0.35),
               padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(PhosphorIconsFill.arrowCircleDown, size: 18, color: gc.accent),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      ExtraStrings.newVersionBanner('v${upd.latest!.displayVersion}'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTheme.f(13, weight: FontWeight.w700, color: gc.text),
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        ready ? PhosphorIconsFill.checkCircle : PhosphorIconsFill.arrowCircleDown,
+                        size: 18,
+                        color: tint,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.f(13, weight: FontWeight.w700, color: gc.text),
+                        ),
+                      ),
+                      if (!downloading)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: upd.dismissBanner,
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(PhosphorIconsRegular.x, size: 14, color: gc.textSecondary),
+                          ),
+                        ),
+                    ],
                   ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: upd.dismissBanner,
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Icon(PhosphorIconsRegular.x, size: 14, color: gc.textSecondary),
+                  if (downloading) ...[
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(100),
+                      child: LinearProgressIndicator(
+                        value: upd.progress,
+                        minHeight: 4,
+                        backgroundColor: gc.bgRaised.withValues(alpha: 0.6),
+                        valueColor: AlwaysStoppedAnimation(tint),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

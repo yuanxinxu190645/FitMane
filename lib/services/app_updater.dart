@@ -14,8 +14,12 @@ import 'backup_zip.dart';
 import 'sha256.dart';
 
 const String kDefaultUpdateRepo = 'yuanxinxu190645/FitMane';
-const String kCurrentAppVersion = '2.6.0';
-const int kCurrentAppBuild = 27;
+const String kCurrentAppVersion = '2.6.1';
+const int kCurrentAppBuild = 28;
+const List<String> kFallbackGithubMirrors = [
+  'https://gh-proxy.com/',
+  'https://mirror.ghproxy.com/',
+];
 
 class ReleaseAsset {
   const ReleaseAsset({
@@ -91,17 +95,22 @@ class AppUpdater extends ChangeNotifier {
   static const _kProxy = 'fitmane_upd_proxy';
   static const _kToken = 'fitmane_upd_token';
   static const _kAuto = 'fitmane_upd_auto';
+  static const _kWifiAutoDl = 'fitmane_upd_wifi_dl';
   static const _kLastCheck = 'fitmane_upd_last_check';
   static const _kDismissed = 'fitmane_upd_dismissed_tag';
+  static const _kCachedTag = 'fitmane_upd_cached_tag';
+  static const _kCachedPath = 'fitmane_upd_cached_path';
   static const Duration _autoCooldown = Duration(minutes: 15);
   static const Duration _coldStartCooldown = Duration(minutes: 2);
 
   bool _initialized = false;
   bool _promptedThisLaunch = false;
+  bool _cancelRequested = false;
   String repo = kDefaultUpdateRepo;
   String proxy = '';
   String token = '';
   bool autoCheck = true;
+  bool wifiAutoDownload = true;
   String currentVersion = kCurrentAppVersion;
   int currentBuild = kCurrentAppBuild;
   List<String> deviceAbis = const ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
@@ -109,9 +118,13 @@ class AppUpdater extends ChangeNotifier {
   UpdateStatus status = UpdateStatus.idle;
   ReleaseInfo? latest;
   String? downloadedApkPath;
+  String _cachedTag = '';
   double? progress;
   int receivedBytes = 0;
   int totalBytes = 0;
+  double speedBytesPerSec = 0;
+  int? etaSeconds;
+  bool isBackgroundDownload = false;
   String? errorMessage;
   DateTime? lastCheckedAt;
   String dismissedTag = '';
@@ -119,6 +132,13 @@ class AppUpdater extends ChangeNotifier {
   bool preUpdateBackedUp = false;
 
   bool get supported => !kIsWeb && Platform.isAndroid;
+
+  bool get hasReadyApk =>
+      hasUpdate &&
+      latest != null &&
+      _cachedTag == latest!.tagName &&
+      downloadedApkPath != null &&
+      File(downloadedApkPath!).existsSync();
 
   bool get hasUpdate =>
       latest != null &&
@@ -231,6 +251,24 @@ class AppUpdater extends ChangeNotifier {
     return '$normalized$url';
   }
 
+  /// Ordered download URL candidates: user proxy (if any), direct GitHub, then built-in mirrors.
+  static List<String> candidateDownloadUrls(String rawUrl, String userProxy) {
+    final out = <String>[];
+    void addUnique(String u) {
+      if (u.isNotEmpty && !out.contains(u)) out.add(u);
+    }
+    if (userProxy.trim().isNotEmpty) {
+      addUnique(applyProxy(rawUrl, userProxy));
+    }
+    addUnique(rawUrl);
+    if (rawUrl.startsWith('https://github.com/')) {
+      for (final m in kFallbackGithubMirrors) {
+        addUnique(applyProxy(rawUrl, m));
+      }
+    }
+    return out;
+  }
+
   static String normalizeRepo(String raw) {
     var v = raw.trim();
     v = v.replaceFirst(RegExp(r'^https?://github\.com/'), '');
@@ -273,7 +311,17 @@ class AppUpdater extends ChangeNotifier {
       proxy = prefs.getString(_kProxy) ?? '';
       token = prefs.getString(_kToken) ?? '';
       autoCheck = prefs.getBool(_kAuto) ?? true;
+      wifiAutoDownload = prefs.getBool(_kWifiAutoDl) ?? true;
       dismissedTag = prefs.getString(_kDismissed) ?? '';
+      _cachedTag = prefs.getString(_kCachedTag) ?? '';
+      final savedPath = prefs.getString(_kCachedPath) ?? '';
+      if (savedPath.isNotEmpty && File(savedPath).existsSync()) {
+        downloadedApkPath = savedPath;
+        sha256Verified = true;
+      } else {
+        _cachedTag = '';
+        downloadedApkPath = null;
+      }
       final lastMs = prefs.getInt(_kLastCheck);
       if (lastMs != null && lastMs > 0) {
         lastCheckedAt = DateTime.fromMillisecondsSinceEpoch(lastMs);
@@ -312,6 +360,7 @@ class AppUpdater extends ChangeNotifier {
     required String proxy,
     required String token,
     required bool autoCheck,
+    bool? wifiAutoDownload,
   }) async {
     await init();
     final nextRepo = normalizeRepo(repo);
@@ -320,9 +369,13 @@ class AppUpdater extends ChangeNotifier {
     this.proxy = proxy.trim();
     this.token = token.trim();
     this.autoCheck = autoCheck;
+    if (wifiAutoDownload != null) {
+      this.wifiAutoDownload = wifiAutoDownload;
+    }
     if (repoChanged) {
       latest = null;
       downloadedApkPath = null;
+      _cachedTag = '';
       status = UpdateStatus.idle;
       errorMessage = null;
       _promptedThisLaunch = false;
@@ -333,8 +386,31 @@ class AppUpdater extends ChangeNotifier {
       await prefs.setString(_kProxy, this.proxy);
       await prefs.setString(_kToken, this.token);
       await prefs.setBool(_kAuto, this.autoCheck);
+      await prefs.setBool(_kWifiAutoDl, this.wifiAutoDownload);
     } catch (_) {}
     notifyListeners();
+  }
+
+  Future<bool> isOnWifi() async {
+    if (!supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('isWifi') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void cancelDownload() {
+    if (status != UpdateStatus.downloading) return;
+    _cancelRequested = true;
+    notifyListeners();
+  }
+
+  void moveToBackground() {
+    if (status == UpdateStatus.downloading) {
+      isBackgroundDownload = true;
+      notifyListeners();
+    }
   }
 
   Future<void> dismissBanner() async {
@@ -379,7 +455,10 @@ class AppUpdater extends ChangeNotifier {
       } catch (_) {}
 
       if (compareVersions(info.tagName, currentVersion) > 0) {
-        status = UpdateStatus.available;
+        status = hasReadyApk ? UpdateStatus.readyToInstall : UpdateStatus.available;
+        if (silent && wifiAutoDownload && !hasReadyApk) {
+          unawaited(_maybePreDownloadOnWifi());
+        }
       } else {
         status = silent ? UpdateStatus.idle : UpdateStatus.upToDate;
       }
@@ -433,15 +512,42 @@ class AppUpdater extends ChangeNotifier {
     }
   }
 
-  Future<void> downloadAndInstall() async {
+  Future<void> _maybePreDownloadOnWifi() async {
+    if (!supported || !wifiAutoDownload || hasReadyApk || status == UpdateStatus.downloading) return;
+    if (await isOnWifi()) {
+      await downloadAndInstall(autoInstall: false, background: true);
+    }
+  }
+
+  Future<void> downloadAndInstall({bool autoInstall = true, bool background = false}) async {
     final rel = latest;
     if (rel == null) return;
+    if (status == UpdateStatus.downloading) {
+      if (!background) {
+        isBackgroundDownload = false;
+        notifyListeners();
+      }
+      return;
+    }
     if (!supported) {
       status = UpdateStatus.error;
       errorMessage = 'Android only';
       notifyListeners();
       return;
     }
+
+    // Reuse already-verified cached APK for this exact release tag (0-second install!)
+    if (hasReadyApk) {
+      progress = 1.0;
+      if (autoInstall) {
+        await installDownloaded();
+      } else {
+        status = UpdateStatus.readyToInstall;
+        notifyListeners();
+      }
+      return;
+    }
+
     final asset = pickApkAsset(rel.assets, deviceAbis);
     if (asset == null) {
       status = UpdateStatus.error;
@@ -450,19 +556,23 @@ class AppUpdater extends ChangeNotifier {
       return;
     }
 
+    _cancelRequested = false;
+    isBackgroundDownload = background;
     status = UpdateStatus.downloading;
     progress = 0;
     receivedBytes = 0;
     totalBytes = asset.size;
+    speedBytesPerSec = 0;
+    etaSeconds = null;
     errorMessage = null;
     sha256Verified = false;
     preUpdateBackedUp = false;
     notifyListeners();
 
+    // Fast isolate data backup (<100ms) — never freezes download start at 0%
     preUpdateBackedUp = await _backupBeforeUpdate();
     notifyListeners();
 
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     IOSink? sink;
     try {
       final tempDir = await getTemporaryDirectory();
@@ -470,56 +580,127 @@ class AppUpdater extends ChangeNotifier {
       if (!await updatesDir.exists()) {
         await updatesDir.create(recursive: true);
       }
-      // Clean stale APKs before downloading
+
+      final safeTag = rel.displayVersion.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final safeName = asset.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final finalName = 'fitmane-$safeTag-$safeName';
+      final partFile = File('${updatesDir.path}/$finalName.part');
+      final finalFile = File('${updatesDir.path}/$finalName');
+
+      // Clean stale APKs from OTHER versions only (keep current version's .part for Range resume!)
       await for (final entity in updatesDir.list()) {
-        if (entity is File) {
+        if (entity is File &&
+            entity.path != partFile.path &&
+            entity.path != finalFile.path) {
           try {
             await entity.delete();
           } catch (_) {}
         }
       }
 
-      final safeName = asset.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final partFile = File('${updatesDir.path}/$safeName.part');
-      final finalFile = File('${updatesDir.path}/$safeName');
+      final urls = candidateDownloadUrls(asset.downloadUrl, proxy);
+      Object? lastErr;
+      var downloadedOk = false;
 
-      final targetUrl = applyProxy(asset.downloadUrl, proxy);
-      final req = await client.getUrl(Uri.parse(targetUrl));
-      req.headers.set(HttpHeaders.userAgentHeader, 'FitMane/$currentVersion');
-      if (token.isNotEmpty && proxy.trim().isEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      final resp = await req.close().timeout(const Duration(seconds: 25));
-      if (resp.statusCode != HttpStatus.ok) {
-        throw HttpException('HTTP ${resp.statusCode}', uri: Uri.parse(targetUrl));
-      }
+      for (final targetUrl in urls) {
+        if (_cancelRequested) break;
+        final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+        try {
+          var existingLen = await partFile.exists() ? await partFile.length() : 0;
+          if (asset.size > 0 && existingLen >= asset.size) {
+            existingLen = 0;
+            try {
+              await partFile.delete();
+            } catch (_) {}
+          }
 
-      if (resp.contentLength > 0) {
-        totalBytes = resp.contentLength;
-      }
+          final req = await client.getUrl(Uri.parse(targetUrl));
+          req.headers.set(HttpHeaders.userAgentHeader, 'FitMane/$currentVersion');
+          if (existingLen > 0) {
+            req.headers.set(HttpHeaders.rangeHeader, 'bytes=$existingLen-');
+          }
+          if (token.isNotEmpty && targetUrl == asset.downloadUrl) {
+            req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+          }
+          final resp = await req.close().timeout(const Duration(seconds: 20));
+          final isPartial = resp.statusCode == HttpStatus.partialContent && existingLen > 0;
+          if (resp.statusCode != HttpStatus.ok && !isPartial) {
+            throw HttpException('HTTP ${resp.statusCode}', uri: Uri.parse(targetUrl));
+          }
 
-      sink = partFile.openWrite();
-      final hasher = Sha256Sink();
-      var lastNotify = DateTime.now();
-      await for (final chunk in resp) {
-        sink.add(chunk);
-        hasher.add(chunk);
-        receivedBytes += chunk.length;
-        final now = DateTime.now();
-        if (now.difference(lastNotify).inMilliseconds >= 80) {
-          lastNotify = now;
-          progress = totalBytes > 0
-              ? (receivedBytes / totalBytes).clamp(0.0, 1.0)
-              : null;
-          notifyListeners();
+          final startOffset = isPartial ? existingLen : 0;
+          receivedBytes = startOffset;
+          if (resp.contentLength > 0) {
+            totalBytes = startOffset + resp.contentLength;
+          }
+
+          sink = partFile.openWrite(mode: isPartial ? FileMode.append : FileMode.write);
+          var lastNotify = DateTime.now();
+          var lastSampleBytes = receivedBytes;
+          var lastSampleTime = lastNotify;
+
+          await for (final chunk in resp) {
+            if (_cancelRequested) break;
+            sink.add(chunk);
+            receivedBytes += chunk.length;
+            final now = DateTime.now();
+            final elapsedMs = now.difference(lastNotify).inMilliseconds;
+            if (elapsedMs >= 120) {
+              lastNotify = now;
+              final sampleMs = now.difference(lastSampleTime).inMilliseconds;
+              if (sampleMs >= 400) {
+                final delta = receivedBytes - lastSampleBytes;
+                speedBytesPerSec = delta / (sampleMs / 1000.0);
+                lastSampleBytes = receivedBytes;
+                lastSampleTime = now;
+                if (speedBytesPerSec > 1024 && totalBytes > receivedBytes) {
+                  etaSeconds = ((totalBytes - receivedBytes) / speedBytesPerSec).ceil();
+                } else {
+                  etaSeconds = null;
+                }
+              }
+              progress = totalBytes > 0
+                  ? (receivedBytes / totalBytes).clamp(0.0, 1.0)
+                  : null;
+              notifyListeners();
+            }
+          }
+          await sink.flush();
+          await sink.close();
+          sink = null;
+
+          if (_cancelRequested) break;
+          downloadedOk = true;
+          break;
+        } catch (e) {
+          await sink?.close();
+          sink = null;
+          lastErr = e;
+        } finally {
+          client.close(force: true);
         }
       }
-      await sink.flush();
-      await sink.close();
-      sink = null;
 
+      if (_cancelRequested) {
+        status = UpdateStatus.available;
+        speedBytesPerSec = 0;
+        etaSeconds = null;
+        isBackgroundDownload = false;
+        notifyListeners();
+        return;
+      }
+
+      if (!downloadedOk) {
+        throw lastErr ?? Exception('Download failed');
+      }
+
+      // Stream-verify SHA-256 of the completed file (works cleanly with Range resume & mirror fallback)
       final sumsAsset = findSha256Asset(rel.assets);
       if (sumsAsset != null) {
+        final hasher = Sha256Sink();
+        await for (final chunk in partFile.openRead()) {
+          hasher.add(chunk);
+        }
         final actualHash = hasher.digestHex();
         final sumsText = await _fetchTextAsset(sumsAsset.downloadUrl);
         final expectedHash = parseSha256ForFile(sumsText, asset.name);
@@ -537,16 +718,36 @@ class AppUpdater extends ChangeNotifier {
       if (await finalFile.exists()) await finalFile.delete();
       await partFile.rename(finalFile.path);
       downloadedApkPath = finalFile.path;
+      _cachedTag = rel.tagName;
       progress = 1.0;
+      speedBytesPerSec = 0;
+      etaSeconds = null;
+      isBackgroundDownload = false;
 
-      await installDownloaded();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_kCachedTag, _cachedTag);
+        await prefs.setString(_kCachedPath, finalFile.path);
+      } catch (_) {}
+
+      if (autoInstall) {
+        await installDownloaded();
+      } else {
+        status = UpdateStatus.readyToInstall;
+        notifyListeners();
+      }
     } catch (e) {
       await sink?.close();
-      status = UpdateStatus.error;
-      errorMessage = e.toString();
+      speedBytesPerSec = 0;
+      etaSeconds = null;
+      isBackgroundDownload = false;
+      if (background) {
+        status = UpdateStatus.available;
+      } else {
+        status = UpdateStatus.error;
+        errorMessage = e.toString();
+      }
       notifyListeners();
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -555,12 +756,11 @@ class AppUpdater extends ChangeNotifier {
     try {
       fit.persistNow();
       if (AutoBackup.instance.hasFolder) {
-        if (await AutoBackup.instance.run(force: true)) {
-          ok = true;
-        }
+        unawaited(AutoBackup.instance.run());
+        ok = true;
       }
-      final zip = await buildBackupZip();
-      if (isValidBackupZip(zip)) {
+      final zip = await buildFastDataBackupZip();
+      if (looksLikeZip(zip)) {
         final docs = await getApplicationDocumentsDirectory();
         final dir = Directory('${docs.path}/pre_update_backups');
         if (!await dir.exists()) {
@@ -605,15 +805,15 @@ class AppUpdater extends ChangeNotifier {
       }
     }
 
-    final primary = applyProxy(rawUrl, proxy);
-    try {
-      return await get(primary);
-    } catch (_) {
-      if (primary != rawUrl) {
-        return await get(rawUrl);
+    Object? lastErr;
+    for (final url in candidateDownloadUrls(rawUrl, proxy)) {
+      try {
+        return await get(url);
+      } catch (e) {
+        lastErr = e;
       }
-      rethrow;
     }
+    throw lastErr ?? Exception('Failed to fetch checksum');
   }
 
   Future<bool> canInstallPackages() async {

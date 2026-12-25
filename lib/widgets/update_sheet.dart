@@ -48,6 +48,7 @@ class _UpdateSheetState extends State<_UpdateSheet> with WidgetsBindingObserver 
   late final TextEditingController _proxy = TextEditingController(text: _upd.proxy);
   late final TextEditingController _token = TextEditingController(text: _upd.token);
   late bool _autoCheck = _upd.autoCheck;
+  late bool _wifiAutoDl = _upd.wifiAutoDownload;
   bool _showSettings = false;
 
   @override
@@ -97,6 +98,7 @@ class _UpdateSheetState extends State<_UpdateSheet> with WidgetsBindingObserver 
       proxy: _proxy.text,
       token: _token.text,
       autoCheck: _autoCheck,
+      wifiAutoDownload: _wifiAutoDl,
     );
     _repo.text = _upd.repo;
     if (!mounted) return;
@@ -121,15 +123,43 @@ class _UpdateSheetState extends State<_UpdateSheet> with WidgetsBindingObserver 
 
         return AppSheet(
           children: [
-            SheetTitle(
-              showingLaunchPrompt
-                  ? ExtraStrings.updatePromptTitle
-                  : ExtraStrings.appUpdatesTitle,
-              subtitle: showingLaunchPrompt
-                  ? ExtraStrings.updatePromptSubtitle
-                  : _formatCheckedAt(_upd.lastCheckedAt),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: SheetTitle(
+                    showingLaunchPrompt
+                        ? ExtraStrings.updatePromptTitle
+                        : ExtraStrings.appUpdatesTitle,
+                    subtitle: showingLaunchPrompt
+                        ? ExtraStrings.updatePromptSubtitle
+                        : _formatCheckedAt(_upd.lastCheckedAt),
+                  ),
+                ),
+                Pressable(
+                  scale: 0.92,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _showSettings = !_showSettings);
+                  },
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _showSettings ? gc.accentSoft : gc.bgRaised2,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      PhosphorIconsRegular.gear,
+                      size: 16,
+                      color: _showSettings ? gc.accent : gc.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             SoftCard(
               radius: 20,
               color: gc.bgRaised2,
@@ -182,8 +212,10 @@ class _UpdateSheetState extends State<_UpdateSheet> with WidgetsBindingObserver 
             ),
             const SizedBox(height: 14),
             _statusBody(context, gc),
-            const SizedBox(height: 14),
-            _sourceSettingsCard(context, gc),
+            if (_showSettings) ...[
+              const SizedBox(height: 14),
+              _sourceSettingsCard(context, gc),
+            ],
           ],
         );
       },
@@ -222,30 +254,97 @@ class _UpdateSheetState extends State<_UpdateSheet> with WidgetsBindingObserver 
       case UpdateStatus.downloading:
         final p = _upd.progress;
         final totalStr = _upd.totalBytes > 0 ? _mb(_upd.totalBytes) : '';
-        return SoftCard(
-          radius: 20,
-          color: gc.bgRaised2,
-          borderColor: Colors.transparent,
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                ExtraStrings.downloadingProgress(_mb(_upd.receivedBytes), totalStr),
-                style: AppTheme.f(13.5, weight: FontWeight.w700, color: gc.text),
+        final speedMb = (_upd.speedBytesPerSec / (1024 * 1024)).toStringAsFixed(1);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SoftCard(
+              radius: 20,
+              color: gc.bgRaised2,
+              borderColor: Colors.transparent,
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          ExtraStrings.downloadingProgress(_mb(_upd.receivedBytes), totalStr),
+                          style: AppTheme.f(13.5, weight: FontWeight.w700, color: gc.text),
+                        ),
+                      ),
+                      if (_upd.speedBytesPerSec > 1024)
+                        Text(
+                          ExtraStrings.updateSpeedEta(speedMb, _upd.etaSeconds),
+                          style: AppTheme.f(11.5, weight: FontWeight.w600, color: gc.accent),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(100),
+                    child: LinearProgressIndicator(
+                      value: p,
+                      minHeight: 7,
+                      backgroundColor: gc.bgRaised,
+                      valueColor: AlwaysStoppedAnimation(gc.accent),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(100),
-                child: LinearProgressIndicator(
-                  value: p,
-                  minHeight: 7,
-                  backgroundColor: gc.bgRaised,
-                  valueColor: AlwaysStoppedAnimation(gc.accent),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: Pressable(
+                    scale: 0.97,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _upd.moveToBackground();
+                      Navigator.of(context).pop();
+                    },
+                    child: Container(
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: gc.accentSoft,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text(
+                        ExtraStrings.updateBackgroundBtn,
+                        style: AppTheme.f(13.5, weight: FontWeight.w700, color: gc.accent),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Pressable(
+                    scale: 0.97,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _upd.cancelDownload();
+                    },
+                    child: Container(
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: gc.bgRaised2,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text(
+                        ExtraStrings.updateCancelBtn,
+                        style: AppTheme.f(13, weight: FontWeight.w600, color: gc.textSecondary),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         );
 
       case UpdateStatus.needsPermission:
@@ -466,7 +565,9 @@ class _UpdateSheetState extends State<_UpdateSheet> with WidgetsBindingObserver 
                 ),
               if (_upd.supported && asset != null) ...[
                 PrimaryButton(
-                  label: ExtraStrings.downloadAndInstall,
+                  label: _upd.hasReadyApk
+                      ? ExtraStrings.updateInstallNowReady
+                      : ExtraStrings.downloadAndInstall,
                   onTap: () {
                     HapticFeedback.selectionClick();
                     _upd.downloadAndInstall();
@@ -656,6 +757,33 @@ class _UpdateSheetState extends State<_UpdateSheet> with WidgetsBindingObserver 
                     ),
                   ),
                   TinySwitch(on: _autoCheck),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _wifiAutoDl = !_wifiAutoDl),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          ExtraStrings.updateWifiPreDownloadTitle,
+                          style: AppTheme.f(13.5, weight: FontWeight.w600, color: gc.text),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          ExtraStrings.updateWifiPreDownloadHint,
+                          style: AppTheme.f(11.5, weight: FontWeight.w500, color: gc.textSecondary, height: 1.35),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TinySwitch(on: _wifiAutoDl),
                 ],
               ),
             ),

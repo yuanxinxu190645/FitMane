@@ -977,5 +977,17 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *FitMane-x86_64
         svc.deleteProfile(p.id);
       }
     });
+
+    test('AppUpdater.candidateDownloadUrls orders custom proxy, direct GitHub, and fallback mirrors without duplicates', () {
+      const raw = 'https://github.com/yuanxinxu190645/FitMane/releases/download/v2.6.1/FitMane-arm64-v8a.apk';
+      final defaultList = AppUpdater.candidateDownloadUrls(raw, '');
+      expect(defaultList.first, raw);
+      expect(defaultList.length, greaterThanOrEqualTo(3));
+      expect(defaultList.toSet().length, defaultList.length);
+
+      final customList = AppUpdater.candidateDownloadUrls(raw, 'https://my-proxy.example/');
+      expect(customList.first, 'https://my-proxy.example/$raw');
+      expect(customList[1], raw);
+    });
   });
 }

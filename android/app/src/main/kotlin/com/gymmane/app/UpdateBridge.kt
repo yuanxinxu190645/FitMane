@@ -1,8 +1,11 @@
 package com.gymmane.app
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -17,6 +20,7 @@ object UpdateBridge {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "info" -> result.success(appInfo(activity))
+                "isWifi" -> result.success(isUnmeteredWifi(activity))
                 "canInstall" -> result.success(canInstall(activity))
                 "openInstallSettings" -> {
                     openInstallSettings(activity)
@@ -66,6 +70,19 @@ object UpdateBridge {
 
     private fun canInstall(activity: Activity): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.packageManager.canRequestPackageInstalls()
+
+    private fun isUnmeteredWifi(activity: Activity): Boolean {
+        return try {
+            val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun openInstallSettings(activity: Activity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

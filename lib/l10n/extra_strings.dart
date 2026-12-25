@@ -498,4 +498,24 @@ class ExtraStrings {
   static String get aiCoachQuick4Prompt => _zh
       ? '结合我的最新体重、体脂率、瘦体重和核心动作力量表现，评估我当前的相对力量水平，并给出增肌或减脂期的训练量与营养方向建议。'
       : 'Evaluate my relative strength based on my latest weight, body fat, lean mass, and lifts, and recommend training volume and nutrition adjustments.';
+
+  // Smooth in-app updater (v2.6.1)
+  static String get updateWifiPreDownloadTitle =>
+      _zh ? 'Wi-Fi 后台静默预下载' : 'Pre-download on Wi-Fi';
+  static String get updateWifiPreDownloadHint => _zh
+      ? '检测到新版本时在 Wi-Fi 下自动下载并校验，点击更新即可 0 秒直接安装'
+      : 'Silently downloads & verifies APKs on Wi-Fi for instant 0s install';
+  static String get updateInstallNowReady =>
+      _zh ? '立即安装（已预下载 · 校验通过）' : 'Install Now (Ready & Verified)';
+  static String get updateBackgroundBtn =>
+      _zh ? '后台下载，先继续用' : 'Continue in background';
+  static String get updateCancelBtn =>
+      _zh ? '取消下载' : 'Cancel';
+  static String updateBannerDownloading(String version, int pct) =>
+      _zh ? '正在后台下载 $version · $pct%' : 'Downloading $version · $pct%';
+  static String updateBannerReady(String version) =>
+      _zh ? '$version 已预下载就绪 · 点此秒装' : '$version ready · Tap to install';
+  static String updateSpeedEta(String mbPerSec, int? etaSec) => etaSec != null && etaSec > 0
+      ? (_zh ? '$mbPerSec MB/s · 约 ${etaSec}s' : '$mbPerSec MB/s · ~${etaSec}s')
+      : '$mbPerSec MB/s';
 }
